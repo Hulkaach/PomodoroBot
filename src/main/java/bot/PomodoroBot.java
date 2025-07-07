@@ -1,6 +1,6 @@
 package bot;
 
-import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
+import command.CommandDispatcher;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -9,15 +9,22 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 public class PomodoroBot implements LongPollingSingleThreadUpdateConsumer {
     private final TelegramClient telegramClient;
+    private final CommandDispatcher commandDispatcher;
 
     public PomodoroBot(TelegramClient telegramClient) {
         this.telegramClient = telegramClient;
+        this.commandDispatcher = new CommandDispatcher(telegramClient);
     }
 
     @Override
     public void consume(Update update) {
         if (!update.hasMessage() || !update.getMessage().hasText()) {
             System.out.println("В сообщении нет текста");
+            return;
+        }
+        String message = update.getMessage().getText().stripLeading();
+        if (message.startsWith("/")) {
+            commandDispatcher.dispatch(message, update);
             return;
         }
 
