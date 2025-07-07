@@ -1,7 +1,26 @@
-package main.java;
+import bot.PomodoroBot;
+import config.Config;
+import config.ConfigReader;
+import config.ConfigReaderEnvironment;
+import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
+import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 public class Main {
     public static void main(String[] args) {
-        System.out.println("Test");
+        ConfigReader configReader = new ConfigReaderEnvironment();
+        Config config = configReader.read();
+
+        TelegramClient telegramClient = new OkHttpTelegramClient(config.botTokenApi());
+
+        try (TelegramBotsLongPollingApplication botApplication = new TelegramBotsLongPollingApplication()) {
+            botApplication.registerBot(config.botTokenApi(), new PomodoroBot(telegramClient));
+            Thread.currentThread().join();
+        } catch (TelegramApiException e) {
+            e.printStackTrace();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 }
