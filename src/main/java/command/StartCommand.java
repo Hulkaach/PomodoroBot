@@ -6,11 +6,14 @@ import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 import java.time.LocalDateTime;
+import java.util.Timer;
+import java.util.TimerTask;
 import java.util.concurrent.TimeUnit;
 
 public class StartCommand implements Command {
     private final TelegramClient telegramClient;
     private final LocalDateTime localDateTime;
+    private final Timer timer;
     private boolean isStart;
     private final long TIMER_WORK_MINUTES = 2;
     private final long TIMER_WORK_SECONDS = 60;
@@ -21,6 +24,7 @@ public class StartCommand implements Command {
         this.telegramClient = telegramClient;
         this.localDateTime = LocalDateTime.now();
         this.isStart = false;
+        this.timer = new Timer();
     }
 
     /**
