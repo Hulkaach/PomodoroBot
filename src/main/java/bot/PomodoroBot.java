@@ -9,22 +9,28 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.commands.scope.BotCommandScopeDefault;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import service.PomodoroTimerService;
+import service.UserDataService;
 
 public class PomodoroBot implements LongPollingSingleThreadUpdateConsumer {
     private final TelegramClient telegramClient;
     private final CommandDispatcher commandDispatcher;
     private final MyBotCommands myBotCommands;
+    private final UserDataService userService;
+    private final PomodoroTimerService timerService;
 
-    public PomodoroBot(TelegramClient telegramClient, MyBotCommands myBotCommands) {
+    public PomodoroBot(TelegramClient telegramClient, MyBotCommands myBotCommands, UserDataService userService) {
         this.telegramClient = telegramClient;
-        this.commandDispatcher = new CommandDispatcher(telegramClient);
+        this.timerService = new PomodoroTimerService();
+        this.commandDispatcher = new CommandDispatcher(telegramClient, timerService);
         this.myBotCommands = myBotCommands;
+        this.userService = userService;
         setMyBotCommands();
     }
 
     private void setMyBotCommands() {
         try {
-            telegramClient.execute(new SetMyCommands(myBotCommands.getBotCommandList(), new BotCommandScopeDefault(), null));
+            telegramClient.execute(new SetMyCommands(myBotCommands.listCommands(), new BotCommandScopeDefault(), null));
         } catch (TelegramApiException e) {
             throw new RuntimeException(e);
         }

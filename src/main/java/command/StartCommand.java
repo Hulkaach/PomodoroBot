@@ -1,30 +1,32 @@
 package command;
 
+import lombok.extern.log4j.Log4j;
+import model.PeriodType;
+import model.UserTimerState;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import service.PomodoroTimerService;
 
-import java.time.LocalDateTime;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+@Log4j
 public class StartCommand implements Command {
-    private final TelegramClient telegramClient;
-    private final LocalDateTime localDateTime;
-    private final Timer timer;
-    private boolean isStart;
-    private final long TIMER_WORK_MINUTES = 2;
     private final long TIMER_WORK_SECONDS = 60;
-    private final long TIMER_REST_MINUTES = 1;
-    private final long TIMER_REST_SECONDS = 5;
+    private final long TIMER_REST_SECONDS = 30;
+    private final String START_MESSAGE = "Запуск таймера " + TIMER_WORK_SECONDS + " секунд";
+    private final String REST_MESSAGE = "Пора отдыхать!";
+    private final String WORK_MESSAGE = "Пора работать!";
 
-    public StartCommand(TelegramClient telegramClient) {
+    private final TelegramClient telegramClient;
+    private final PomodoroTimerService timerService;
+
+    public StartCommand(TelegramClient telegramClient, PomodoroTimerService pomodoroTimerService) {
         this.telegramClient = telegramClient;
-        this.localDateTime = LocalDateTime.now();
-        this.isStart = false;
-        this.timer = new Timer();
+        this.timerService = pomodoroTimerService;
     }
 
     /**
@@ -34,44 +36,56 @@ public class StartCommand implements Command {
      */
     @Override
     public void execute(Update update) {
-        Long chatId = getChatId(update);
-        long currentTimeMillis = System.currentTimeMillis();
-        long endTimer = currentTimeMillis + TimeUnit.MINUTES.toSeconds(TIMER_WORK_SECONDS);
+        Long chatId = update.getMessage().getChatId();
 
-        if (!isStart) {
-            String message = "Запуск таймера " + TIMER_WORK_SECONDS + " секунд";
-            try {
-                telegramClient.execute(textMessage(chatId, message));
-                isStart = true;
-//                wait(TIMER_WORK_SECONDS);
-                TimeUnit.SECONDS.sleep(TIMER_WORK_SECONDS);
-                isStart = false;
-                execute(update);
-
-            } catch (TelegramApiException e) {
-                e.printStackTrace();
-            } catch (InterruptedException e) {
-                e.printStackTrace();
+        if (timerService.isRunning(chatId)) {
+            UserTimerState state = timerService.getState(chatId);
+            if (state != null) {
+                long now = System.currentTimeMillis();
+                long elapsed = now - state.startTimeMills;
+                long remaining = state.durationMills - elapsed;
+                if (remaining < 0) {
+                    remaining = 0;
+                }
+                long minutes = TimeUnit.MILLISECONDS.toMinutes(remaining);
+                long seconds = TimeUnit.MICROSECONDS.toSeconds(remaining) % 60;
+                String period = state.periodType == PeriodType.WORK ? "работы" : "отдыха";
+                sendMessage(chatId, String.format(
+                        "Таймер уже запущен (период %s).\nДо конца осталось: %02d:%02d мин.\n" +
+                                "Для остановки используйте команду /stop", period, minutes, seconds));
+            } else {
+                sendMessage(chatId, "Таймер уже запущен. Для остановки используйте команду /stop");
             }
-        } else {
-            long restTime = endTimer - System.currentTimeMillis();
-            SendMessage sendMessage = SendMessage.builder()
-                    .chatId(chatId)
-                    .text("Таймер уже запущен, осталось " + restTime / 1000 + " сек")
-                    .build();
+            return;
         }
+
+        sendMessage(chatId, START_MESSAGE);
+        startWorkPeriod(chatId);
     }
 
-    public boolean isStart() {
-        return isStart;
+    private void startWorkPeriod(Long chatId) {
+        timerService.startPeriod(chatId, TimeUnit.SECONDS.toMillis(TIMER_WORK_SECONDS), PeriodType.WORK);
+        timerService.schedule(chatId, () -> {
+            sendMessage(chatId, REST_MESSAGE);
+            startRestPeriod(chatId);
+        }, TIMER_WORK_SECONDS, TimeUnit.SECONDS);
     }
 
-    public void setStart(boolean start) {
-        isStart = start;
+    private void startRestPeriod(Long chatId) {
+        timerService.startPeriod(chatId, TimeUnit.SECONDS.toMillis(TIMER_REST_SECONDS), PeriodType.REST);
+        timerService.schedule(chatId, () -> {
+            sendMessage(chatId, WORK_MESSAGE);
+            startWorkPeriod(chatId);
+        }, TIMER_REST_SECONDS, TimeUnit.SECONDS);
     }
 
-    private Long getChatId(Update update) {
-        return update.getMessage().getChatId();
+    private void sendMessage(Long chatId, String message) {
+        try {
+            telegramClient.execute(textMessage(chatId, message));
+            log.info("Отправка сообщения " + message);
+        } catch (TelegramApiException e) {
+            log.error("Ошибка отправки " + e);
+        }
     }
 
     private SendMessage textMessage(long chatId, String text) {
@@ -79,15 +93,5 @@ public class StartCommand implements Command {
                 .chatId(chatId)
                 .text(text)
                 .build();
-    }
-
-    private void countdown(int minutes) throws InterruptedException {
-        long start = System.currentTimeMillis();
-        long end = start + TimeUnit.MINUTES.toMillis(minutes);
-        while (end > start) {
-            wait(1000);
-            start += 1000;
-            System.out.println(start);
-        }
     }
 }
